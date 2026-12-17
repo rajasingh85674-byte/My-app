@@ -1,5 +1,7 @@
 [app]
 title = Tactical Neural Matrix
+# Keep package.name and package.domain exactly the same in every build. A changed package name installs as a second app,
+# and an update over an installed app only works when the APK is signed with the same key (build.yml keeps that key).
 package.name = tacticalneuralmatrix
 package.domain = org.tdn
 source.dir = .
