@@ -1,0 +1,29 @@
+# secrets and local data: never commit these
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.db
+credentials*.json
+learn.json
+voices/
+
+# Android / Buildozer build output (NOTE: buildozer.spec must stay committed)
+.buildozer/
+bin/
+*.apk
+*.aab
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+.claude/
