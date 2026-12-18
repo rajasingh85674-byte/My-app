@@ -5,6 +5,10 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+# The release step at the end needs permission to create a GitHub Release.
+permissions:
+  contents: write
+
 env:
   ANDROID_API: "33"
   ANDROID_BUILD_TOOLS: "33.0.2"
@@ -160,6 +164,36 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install "buildozer==1.5.0" "cython==0.29.36" "setuptools<70" virtualenv
 
+      # "App not installed" on a phone almost always means: the new APK is signed with a DIFFERENT key than the app that is
+      # already installed. A debug APK is signed with ~/.android/debug.keystore, and every new GitHub runner starts with an
+      # empty home folder, so every build would get a brand-new random key. Here the same key is kept between builds:
+      # first from the optional secret DEBUG_KEYSTORE_B64, else from the Actions cache, else it is created once.
+      - name: Restore the fixed debug signing key from the cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
+
+      - name: Prepare the fixed debug signing key
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          KS="$HOME/.android/debug.keystore"
+          if [ -n "${DEBUG_KEYSTORE_B64:-}" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_B64" | base64 -d > "$KS"
+            echo "Signing key: taken from the repository secret DEBUG_KEYSTORE_B64."
+          elif [ -s "$KS" ]; then
+            echo "Signing key: restored from the Actions cache (same key as the earlier build)."
+          else
+            keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            echo "Signing key: created now. It is saved in the cache for the next builds."
+          fi
+          keytool -list -v -keystore "$KS" -storepass android -alias androiddebugkey | grep -E 'SHA256:' | head -n 1 \
+            | tee /tmp/keystore_sha256.txt
+
       - name: Point buildozer.spec at the SDK and NDK
         run: |
           set -euo pipefail
@@ -178,23 +212,96 @@ jobs:
       - name: Collect the APK
         run: |
           set -euo pipefail
+          COUNT="$(ls "$PROJECT_DIR"/bin/*.apk | wc -l)"
+          if [ "$COUNT" -ne 1 ]; then echo "::error::Expected exactly one APK in bin/, found $COUNT"; ls -la "$PROJECT_DIR"/bin; exit 1; fi
           mkdir -p "$GITHUB_WORKSPACE/out"
-          cp "$PROJECT_DIR"/bin/*.apk "$GITHUB_WORKSPACE/out/"
+          rm -f "$GITHUB_WORKSPACE"/out/*
+          cp "$PROJECT_DIR"/bin/*.apk "$GITHUB_WORKSPACE/out/built.apk"
           ls -la "$GITHUB_WORKSPACE/out"
+
+      # The APK from buildozer is aligned and signed again here with the fixed key, so the file that is published is always
+      # aligned and always carries the same signature. Every check below stops the build (the job turns red) if it fails,
+      # so a broken or wrongly signed APK is never uploaded.
+      - name: Align, sign with the fixed key and verify (stops the build on any problem)
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/out"
+          BT="$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS}"
+          KS="$HOME/.android/debug.keystore"
+          "$BT/zipalign" -f -p 4 built.apk aligned.apk
+          "$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android \
+            --out signed.apk aligned.apk
+          "$BT/zipalign" -c -p 4 signed.apk
+          echo "zipalign check: OK"
+          "$BT/apksigner" verify --verbose --print-certs signed.apk | tee /tmp/apk_cert.txt
+          grep -q 'Verifies' /tmp/apk_cert.txt || { echo "::error::apksigner verify did not say Verifies"; exit 1; }
+          grep -qi 'Verified using v2 scheme (APK Signature Scheme v2): true' /tmp/apk_cert.txt \
+            || { echo "::error::The APK has no v2 signature"; exit 1; }
+          APK_SHA="$(grep -i 'certificate SHA-256 digest' /tmp/apk_cert.txt | head -n 1 | sed 's/.*: *//' | tr -d ':' | tr 'A-F' 'a-f')"
+          KS_SHA="$(sed 's/.*SHA256: *//' /tmp/keystore_sha256.txt | tr -d ':' | tr 'A-F' 'a-f')"
+          echo "APK signing certificate SHA-256 : $APK_SHA"
+          echo "Fixed key SHA-256               : $KS_SHA"
+          if [ -z "$APK_SHA" ] || [ "$APK_SHA" != "$KS_SHA" ]; then
+            echo "::error::The APK is NOT signed with the fixed key."
+            exit 1
+          fi
+          "$BT/aapt" dump badging signed.apk | tee /tmp/badging.txt | grep -E "^package:|^sdkVersion:|^native-code:" || true
+          grep -q "name='org.tdn.tacticalneuralmatrix'" /tmp/badging.txt \
+            || { echo "::error::Package name is not org.tdn.tacticalneuralmatrix"; exit 1; }
+          VERSION="$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" /tmp/badging.txt | head -n 1)"
+          FINAL="TacticalNeuralMatrix-${VERSION}-build${{ github.run_number }}.apk"
+          rm -f built.apk aligned.apk
+          mv signed.apk "$FINAL"
+          rm -f ./*.idsig
+          echo "APK_FINAL=$FINAL" >> "$GITHUB_ENV"
+          echo "APK_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Final APK: $FINAL"
+          ls -la
 
       - name: Check the APK holds only ARM64 libraries
         run: |
           set -euo pipefail
-          APK="$(ls "$GITHUB_WORKSPACE"/out/*.apk | head -n 1)"
+          APK="$GITHUB_WORKSPACE/out/$APK_FINAL"
           unzip -l "$APK" | grep -E 'lib/(x86|x86_64|armeabi-v7a)/' && { echo "ERROR: wrong CPU libraries in APK"; exit 1; } || true
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/' || { echo "ERROR: no arm64-v8a libraries in APK"; exit 1; }
           echo "ARM64 check passed."
 
-      - name: Upload APK
+      # An APK is a ZIP file. If it is damaged, the build stops here and nothing is uploaded.
+      - name: ZIP integrity test of the APK (corrupt file stops the build)
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/out"
+          unzip -tq "$APK_FINAL"
+          zip -T "$APK_FINAL"
+          SIZE="$(stat -c %s "$APK_FINAL")"
+          echo "APK size: $SIZE bytes"
+          if [ "$SIZE" -lt 5000000 ]; then echo "::error::The APK is smaller than 5 MB, it is incomplete"; exit 1; fi
+          sha256sum "$APK_FINAL" | tee "$APK_FINAL.sha256"
+          sha256sum -c "$APK_FINAL.sha256"
+
+      # Main way to get the file on a phone: open the Releases page of this repository in the phone browser and tap the .apk.
+      # No ZIP has to be extracted.
+      - name: Publish the APK in GitHub Releases (direct .apk, no ZIP)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/out"
+          TAG="apk-build-${{ github.run_number }}-${{ github.run_attempt }}"
+          NOTES="Tactical Neural Matrix ${APK_VERSION}, build ${{ github.run_number }}. Package org.tdn.tacticalneuralmatrix, ARM64. Signed with the fixed key, so a later build installs over this one. Learning and practice tool only: it places no order without your CONFIRM, and no result is guaranteed. SHA-256 is in the .sha256 file."
+          gh release create "$TAG" "$APK_FINAL" "$APK_FINAL.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Build ${{ github.run_number }} (${APK_VERSION})" --notes "$NOTES" --latest
+          echo "Release created: $TAG"
+          echo "### APK is ready" >> "$GITHUB_STEP_SUMMARY"
+          echo "Open the Releases page of this repository on the phone and tap: $APK_FINAL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK (backup copy, downloads as a ZIP)
         uses: actions/upload-artifact@v4
         with:
           name: tactical-neural-matrix-apk
-          path: out/*.apk
+          path: |
+            out/*.apk
+            out/*.sha256
           if-no-files-found: error
 
       - name: Upload build log

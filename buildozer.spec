@@ -6,7 +6,7 @@ package.name = tacticalneuralmatrix
 package.domain = org.tdn
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,json,ttf
-source.exclude_dirs = bin, tests, venv, .git, .github, .buildozer
+source.exclude_dirs = bin, out, tests, venv, .git, .github, .buildozer, __pycache__
 version = 5.7.0
 
 # All app modules use only the Python standard library (sqlite3 is the python-for-android recipe for the Agent Brain
