@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "policy_id": "tdn-risk-guard-v1",
+  "defaults": {
+    "max_risk_per_trade_fraction": 0.01,
+    "max_daily_loss_fraction": 0.03,
+    "cooldown_minutes_after_loss": 30
+  },
+  "basis": {
+    "per_trade_risk": "current_equity",
+    "daily_loss_cap": "session_starting_equity",
+    "daily_loss_measurement": "realized_loss_plus_proposed_trade_risk",
+    "currency": "account_base_currency"
+  },
+  "gate": {
+    "default_decision": "WAIT",
+    "default_action": "NO-ACTION",
+    "require_fresh_live_data": true,
+    "require_explicit_manual_confirmation_for_any_future_execution": true,
+    "auto_trade_allowed": false,
+    "broker_order_submission_included": false
+  },
+  "failure_behavior": {
+    "missing_or_invalid_equity": "WAIT_NO_ACTION",
+    "missing_or_stale_market_data": "WAIT_NO_ACTION",
+    "risk_estimate_exceeds_per_trade_limit": "WAIT_NO_ACTION",
+    "daily_loss_at_or_above_cap": "WAIT_NO_ACTION",
+    "projected_daily_loss_exceeds_cap": "WAIT_NO_ACTION",
+    "cooldown_active": "WAIT_NO_ACTION",
+    "manual_confirmation_missing": "WAIT_NO_ACTION"
+  },
+  "notes": [
+    "Risk approval is not a trade recommendation or execution authorization.",
+    "Daily-loss values must be non-negative amounts in account base currency.",
+    "Cooldown begins at the timestamp of the latest realized loss and lasts 30 minutes.",
+    "Rules are hard limits; UI, voice, TECH patterns, and connectors cannot override them."
+  ]
+}

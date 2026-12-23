@@ -1,0 +1,34 @@
+{
+  "package": "Titan Matic / Tactical Neural Matrix safe additive handoff",
+  "package_id": "org.tdn.tacticalneuralmatrix",
+  "created_on": "2026-12-23",
+  "repository_available": false,
+  "repository_files_modified": false,
+  "integration_claimed": false,
+  "items": [
+    {"path": "MASTER_BLUEPRINT.pdf", "type": "pdf", "purpose": "Hindi master implementation blueprint"},
+    {"path": "MASTER_BLUEPRINT.md", "type": "markdown", "purpose": "Editable blueprint source"},
+    {"path": "CLAUDE_CONTEXT.md", "type": "markdown", "purpose": "Claude handoff and strict source-preservation constraints"},
+    {"path": "UI_SPEC.md", "type": "markdown", "purpose": "Trading-terminal UI and interaction requirements"},
+    {"path": "CONNECTOR_CONTRACT.md", "type": "markdown", "purpose": "Provider-neutral, read-only adapter contract"},
+    {"path": "RISK_RULES.json", "type": "json", "purpose": "Machine-readable risk defaults"},
+    {"path": "theme.py", "type": "python", "purpose": "Additive visual tokens"},
+    {"path": "connector_contract.py", "type": "python", "purpose": "Offline-first read-only connector types"},
+    {"path": "risk_rules.py", "type": "python", "purpose": "Pure risk guard calculations"},
+    {"path": "assets/NotoSansDevanagari-Regular.ttf", "type": "font", "purpose": "Hindi glyph support under OFL-1.1"},
+    {"path": "assets/OFL.txt", "type": "license", "purpose": "SIL Open Font License 1.1"}
+  ],
+  "safety_defaults": {
+    "market_data": "OFFLINE / NO LIVE DATA",
+    "decision": "WAIT",
+    "action": "NO-ACTION",
+    "auto_trading": false,
+    "order_submission_code": false,
+    "fake_market_data": false
+  },
+  "risk_defaults": {
+    "max_risk_per_trade_fraction": 0.01,
+    "max_daily_loss_fraction": 0.03,
+    "cooldown_minutes_after_loss": 30
+  }
+}
